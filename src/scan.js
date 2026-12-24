@@ -7,11 +7,16 @@ const MAX_LOG_RANGE = 200; // the events RPC serves only the latest 250 blocks, 
 /** JSON-RPC over the fetch it is given. There is no fallback to another transport. */
 export function createRpc(fetchFn, url, { timeoutMs = 45_000 } = {}) {
   return async (method, params) => {
-    const response = await fetchFn(url, {
+    const send = () => fetchFn(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       signal: AbortSignal.timeout(timeoutMs),
+    });
+    // The first request after an idle minute can fail on a connection the server has closed. Every call is a read, so one retry is safe.
+    const response = await send().catch((error) => {
+      if (error?.name === 'TimeoutError') throw error;
+      return send();
     });
     if (!response.ok) throw new Error(`${method}: HTTP ${response.status}`);
     const body = await response.json();

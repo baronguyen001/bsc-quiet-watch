@@ -132,3 +132,31 @@ test('page is local only and escapes text', async () => {
   assert.deepEqual([await get(`127.0.0.1:${port}`), await get('evil.example')], [200, 403]);
   server.close();
 });
+
+test('a dropped connection is retried once, a timeout and an RPC error are not', async () => {
+  const rpcWith = (...steps) => {
+    let calls = 0;
+    const rpc = createRpc(async () => {
+      const step = steps[calls];
+      calls += 1;
+      if (step instanceof Error) throw step;
+      return { ok: true, json: async () => step };
+    }, 'https://rpc.example');
+    return { rpc, count: () => calls };
+  };
+  const dropped = new Error('hyper error: operation was canceled');
+  const once = rpcWith(dropped, { result: '0x1' });
+  assert.equal(await once.rpc('eth_blockNumber', []), '0x1');
+  assert.equal(once.count(), 2);
+
+  const twice = rpcWith(dropped, dropped, { result: '0x1' });
+  await assert.rejects(twice.rpc('eth_blockNumber', []), /canceled/);
+
+  const slow = rpcWith(new DOMException('too slow', 'TimeoutError'), { result: '0x1' });
+  await assert.rejects(slow.rpc('eth_blockNumber', []), /too slow/);
+  assert.equal(slow.count(), 1);
+
+  const refused = rpcWith({ error: { message: 'limit' } }, { result: '0x1' });
+  await assert.rejects(refused.rpc('eth_getLogs', []), /limit/);
+  assert.equal(refused.count(), 1);
+});
