@@ -33,14 +33,14 @@ There is no direct fallback. If the tunnel fails, scans fail. In `check` and `wa
 
 ## How it reads approvals
 
-The official BNB Chain RPC does not serve `eth_getLogs`, so old approvals are not searched. Instead, one Multicall3 request reads the current allowance of six tokens for five well-known spenders. A second RPC serves the latest 250 blocks of logs, which is how `watch` finds approvals to other contracts.
+The official BNB Chain RPC does not serve `eth_getLogs`, so old approvals are not searched. Instead, one Multicall3 request reads the current allowance of six tokens for six well-known spenders. A second RPC serves the latest 250 blocks of logs, which is how `watch` finds approvals to other contracts.
 
 ## Limits
 
 - Nym hides your IP address, not the wallet address. The RPC provider still sees which address is asked about.
 - Several wallets are sent as separate requests, but they leave through the same tunnel at about the same time, so a provider may still link them.
 - `check` covers only the tokens and spenders in `src/registry.js`. An approval to another contract made before `watch` started is not found.
-- Permit2 keeps its own list of permissions. This tool shows that Permit2 can spend a token, not who Permit2 has allowed.
+- Permit2 (Uniswap and PancakeSwap each have one) keeps its own list of permissions. This tool shows that Permit2 can spend a token, not who Permit2 has allowed.
 - "Known contract" means the address is in the list. It is not a safety rating.
 - Alerts are kept in memory and are lost on restart.
 

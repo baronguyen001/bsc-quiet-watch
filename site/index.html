@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bsc-quiet-watch: check your BNB Chain wallet without showing your IP</title>
+<meta name="description" content="A read-only BNB Chain wallet watcher. Every RPC call goes through the Nym mixnet, so the RPC provider does not see your IP address.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23123c3a'/><path d='M2 8h3M11 8h3' stroke='%23f2c14e' stroke-width='2'/><circle cx='8' cy='8' r='2' fill='%23f2c14e'/></svg>">
+<style>
+:root{--ink:#14302f;--soft:#4d6664;--paper:#eef3f1;--card:#fff;--line:#c9d6d3;--mark:#f2c14e;--bad:#a8281e;--dark:#123c3a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 "Segoe UI",system-ui,sans-serif}
+main,header,footer{max-width:900px;margin:0 auto;padding:0 20px}
+header{padding-top:56px}
+h1{font-size:clamp(2rem,5.5vw,3.2rem);line-height:1.1;letter-spacing:-.02em;margin:0 0 18px;max-width:21ch;text-wrap:balance}
+h2{font-size:1.45rem;line-height:1.25;margin:64px 0 12px}
+p{max-width:64ch;margin:0 0 14px}
+a{color:#0b5f5a}
+a:focus-visible{outline:3px solid var(--mark);outline-offset:3px}
+code,pre,.log{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:.88rem}
+.name{font-weight:600;color:var(--soft);margin-bottom:10px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:36px 0 8px}
+.view{background:var(--dark);color:#d9e8e5;border-radius:8px;padding:18px 20px;min-width:0}
+.view h3{margin:0 0 12px;font-size:1rem;color:#fff}
+.log{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 16px}
+.log dt{color:#9dbab5}.log dd{margin:0;overflow-wrap:anywhere}
+.you{background:var(--mark);color:var(--dark);padding:0 5px;border-radius:3px}
+.note{color:var(--soft);font-size:.93rem}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px 18px;overflow-x:auto;margin:16px 0}
+.high{color:var(--bad);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:9px 18px 9px 0;border-bottom:1px solid var(--line)}
+td:nth-child(n+2),th:nth-child(n+2){text-align:right;white-space:nowrap}
+.wrap{white-space:pre-wrap}.scroll{margin-bottom:12px}
+li{margin-bottom:8px;max-width:64ch}
+footer{margin-top:72px;padding-bottom:48px;color:var(--soft)}
+@media(max-width:640px){.views{grid-template-columns:1fr}header{padding-top:36px}h2{margin-top:48px}}
+</style>
+</head>
+<body>
+<header>
+<p class="name">bsc-quiet-watch</p>
+<h1>Check your BNB Chain wallet without showing your IP</h1>
+<p>When you check a balance, your RPC provider sees your wallet address and your IP address in the same request. This small agent sends its RPC calls through the Nym mixnet, so the provider sees a Nym exit instead of you.</p>
+<div class="views">
+<section class="view"><h3>What the provider sees normally</h3><dl class="log"><dt>from</dt><dd><span class="you">203.0.113.7, your home</span></dd><dt>asks</dt><dd>balance and approvals</dd><dt>wallet</dt><dd>0xYourWallet</dd></dl></section>
+<section class="view"><h3>What it sees with the agent</h3><dl class="log"><dt>from</dt><dd>a Nym exit</dd><dt>asks</dt><dd>balance and approvals</dd><dt>wallet</dt><dd>0xYourWallet</dd></dl></section>
+</div>
+<p class="note">The wallet address is still visible. Nym hides where the question comes from, not what you ask.</p>
+</header>
+<main>
+<h2>It tells you who can spend your tokens</h2>
+<p>It reads your balances and open approvals. Then it keeps watching, and tells you when a new contract gets an approval or a balance goes down.</p>
+<pre class="wrap"><span class="high">[high]</span> Open approval: Uniswap Permit2 can spend any amount of USDT
+<span class="high">[high]</span> Open approval: Uniswap Permit2 can spend any amount of WBNB
+[low]  Open approval: Uniswap Permit2 can spend up to 636720.2601 of Cake</pre>
+<p class="note">Output from a public wallet on 24 December 2026.</p>
+<p>It never asks for a key and it cannot sign anything.</p>
+
+<h2>Is the traffic really going through Nym?</h2>
+<p>The <code>report</code> command checks this on your own machine. In my run the IP address was different through the mixnet, and no app connection went around it. If one does while you are watching a wallet, the agent stops.</p>
+<p>The mixnet is slower:</p>
+<div class="scroll"><table>
+<tr><th>Request</th><th>Through Nym</th><th>Direct</th></tr>
+<tr><td>Full wallet scan</td><td>4.4 s</td><td>0.1 s</td></tr>
+<tr><td>New approvals</td><td>1.1 s</td><td>0.1 s</td></tr>
+<tr><td>Block number</td><td>0.9 s</td><td>0.1 s</td></tr>
+</table></div>
+<p class="note">Median of 3 rounds on one computer. Opening the tunnel took 9 seconds. <a href="https://github.com/baronguyen001/bsc-quiet-watch/blob/main/docs/routing-report.md">Read the full routing report</a>.</p>
+
+<h2>Run it</h2>
+<p>You need Node.js 22.17+ or 24.2+.</p>
+<pre>git clone https://github.com/baronguyen001/bsc-quiet-watch
+cd bsc-quiet-watch
+npm install --ignore-scripts
+node src/cli.js watch 0xYourAddress --port 8790</pre>
+<p>Then open <code>http://127.0.0.1:8790</code>. The page is only on your computer.</p>
+
+<h2>What it cannot do</h2>
+<ul>
+<li>It does not hide your wallet address from the RPC provider.</li>
+<li>If you watch several wallets together, the provider may still link them, because the requests arrive at about the same time.</li>
+<li>Old approvals are checked for 6 tokens and 6 known contracts only.</li>
+<li>The bypass check sees TCP connections. It does not see UDP or DNS lookups made by your operating system.</li>
+</ul>
+</main>
+<footer><p><a href="https://github.com/baronguyen001/bsc-quiet-watch">Source code on GitHub</a>, MIT licence. Made by Baro in Hanoi.</p></footer>
+</body>
+</html>

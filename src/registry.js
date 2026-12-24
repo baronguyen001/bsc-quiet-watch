@@ -13,7 +13,9 @@ export const TOKENS = [
 export const SPENDERS = [
   { name: 'PancakeSwap V2 router', address: '0x10ed43c718714eb63d5aa57b78b54704e256024e' },
   { name: 'PancakeSwap smart router', address: '0x13f4ea83d0bd40e75c8222255bc855a974568dd4' },
-  { name: 'Permit2', address: '0x000000000022d473030f116ddee9f6b43ac78ba3' },
+  // Uniswap and PancakeSwap each deployed their own Permit2 on BNB Chain.
+  { name: 'Uniswap Permit2', address: '0x000000000022d473030f116ddee9f6b43ac78ba3' },
+  { name: 'PancakeSwap Permit2', address: '0x31c2f6fcff4f8759b3bd5bf0e1084a055615c768' },
   { name: '1inch router v5', address: '0x1111111254eeb25477b68fb85ed929f73a960582' },
   { name: '1inch router v6', address: '0x111111125421ca6dc452d289314280a0f8842a65' },
 ];
