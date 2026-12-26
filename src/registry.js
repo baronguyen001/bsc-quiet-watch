@@ -19,3 +19,20 @@ export const SPENDERS = [
   { name: '1inch router v5', address: '0x1111111254eeb25477b68fb85ed929f73a960582' },
   { name: '1inch router v6', address: '0x111111125421ca6dc452d289314280a0f8842a65' },
 ];
+
+export const MAINNET = {
+  id: 56, name: 'BNB Smart Chain', stateRpc: 'https://bsc-dataseed.bnbchain.org', eventsRpc: 'https://rpc-bsc.48.club', tokens: TOKENS, spenders: SPENDERS,
+};
+
+// For trying the revoke flow with coins that have no value. Multicall3 has the same address there.
+export const TESTNET = {
+  id: 97,
+  name: 'BNB Smart Chain Testnet',
+  stateRpc: 'https://bsc-testnet-dataseed.bnbchain.org',
+  eventsRpc: 'https://bsc-testnet-rpc.publicnode.com',
+  tokens: [
+    { symbol: 'WBNB', address: '0xae13d989dac2f0debff460ac112a837c89baa7cd', decimals: 18 },
+    { symbol: 'USDT', address: '0x337610d27c682e347c9cd60bd4b3b107c9d34ddd', decimals: 18 },
+  ],
+  spenders: [{ name: 'Uniswap Permit2', address: '0x000000000022d473030f116ddee9f6b43ac78ba3' }],
+};

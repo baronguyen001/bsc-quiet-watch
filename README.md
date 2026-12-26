@@ -2,13 +2,15 @@
 
 **Watch your BNB Chain wallet without telling your RPC provider who you are.**
 
-Every time a wallet or bot asks for a balance, the RPC provider sees the wallet address and your IP address together. This read-only agent sends all of its RPC calls through the [Nym mixnet](https://nym.com/docs/developers/mix-fetch), so the provider sees a Nym exit instead of you.
+Every time a wallet or bot asks for a balance, the RPC provider sees the wallet address and your IP address together. This agent sends all of its RPC calls through the [Nym mixnet](https://nym.com/docs/developers/mix-fetch), so the provider sees a Nym exit instead of you.
 
 It reads balances and token approvals, and tells you when:
 
 - a contract can spend an unlimited amount of a token you hold
 - a new contract gets an approval, even one it has never seen
 - a balance goes down
+
+It can also help you close an approval: your wallet signs, and the agent sends the signed transaction through the mixnet.
 
 It never asks for a key and cannot sign anything.
 
@@ -23,7 +25,19 @@ node src/cli.js watch  0xYourAddress --every 60 --port 8790
 node src/cli.js report 0xYourAddress --out docs/routing-report.md
 ```
 
-`watch` shows a local page at `http://127.0.0.1:8790`. Opening the tunnel takes about 10 seconds, then a scan takes a few seconds.
+`watch` with `--port` shows a local page at `http://127.0.0.1:8790`. Opening the tunnel takes about 10 seconds, then a scan takes a few seconds.
+
+## Close an approval
+
+Run `watch` with `--port 8790`. The local page has a Revoke link next to each approval.
+
+1. In your wallet, set the RPC URL of the network to `http://127.0.0.1:8790/rpc`. From then on, that network's RPC requests from your wallet also go through the mixnet, as long as the agent is running.
+2. Click Revoke. The page shows the exact transaction: `approve(contract, 0)`, with no coins sent.
+3. Check it in your wallet and sign. The agent sends it through the mixnet and waits until the chain reports an allowance of 0.
+
+If your wallet used another RPC, the page says so. Try it on BNB Smart Chain Testnet first with `--testnet`. Use `--spender 0x...` to include a contract that is not in the list.
+
+The local RPC accepts a fixed list of methods and refuses requests from websites. Your wallet may still contact its own servers for prices or token lists, and those requests do not go through this agent.
 
 ## Does the traffic really use the mixnet?
 

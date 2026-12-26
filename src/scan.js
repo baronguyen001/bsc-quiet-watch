@@ -1,5 +1,5 @@
 import { SELECTOR, asUint, decodeAggregate3, encodeAggregate3, encodeCall, normalizeAddress } from './abi.js';
-import { MULTICALL3, SPENDERS, TOKENS } from './registry.js';
+import { MAINNET, MULTICALL3 } from './registry.js';
 
 const APPROVAL_TOPIC = '0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925';
 const MAX_LOG_RANGE = 200; // the events RPC serves only the latest 250 blocks, about two minutes
@@ -13,28 +13,29 @@ export function createRpc(fetchFn, url, { timeoutMs = 45_000 } = {}) {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    // The first request after an idle minute can fail on a connection the server has closed. Every call is a read, so one retry is safe.
+    // The first request after an idle minute can fail on a connection the server has closed. Reads are safe to repeat, and a signed
+    // transaction has a fixed nonce and hash, so sending it twice cannot run it twice.
     const response = await send().catch((error) => {
       if (error?.name === 'TimeoutError') throw error;
       return send();
     });
     if (!response.ok) throw new Error(`${method}: HTTP ${response.status}`);
     const body = await response.json();
-    if (body.error || body.result === undefined) throw new Error(`${method}: ${body.error?.message ?? 'no result'}`);
+    if (body.error || body.result === undefined) throw Object.assign(new Error(`${method}: ${body.error?.message ?? 'no result'}`), { code: body.error?.code });
     return body.result;
   };
 }
 
 /** One wallet per request, so the RPC provider is not handed a list of related wallets. */
-export async function scanWallet(rpc, wallet, extraSpenders = []) {
+export async function scanWallet(rpc, wallet, extraSpenders = [], { tokens, spenders: listed } = MAINNET) {
   const owner = normalizeAddress(wallet);
-  const known = new Map(SPENDERS.map((s) => [s.address, s.name]));
+  const known = new Map(listed.map((s) => [s.address, s.name]));
   const spenders = [...new Set([...known.keys(), ...extraSpenders.map(normalizeAddress)])];
   const calls = [
     { target: MULTICALL3, data: encodeCall(SELECTOR.getBlockNumber) },
     { target: MULTICALL3, data: encodeCall(SELECTOR.getEthBalance, owner) },
   ];
-  for (const token of TOKENS) {
+  for (const token of tokens) {
     calls.push({ target: token.address, data: encodeCall(SELECTOR.balanceOf, owner) });
     calls.push({ target: token.address, data: encodeCall(SELECTOR.totalSupply) });
     for (const spender of spenders) calls.push({ target: token.address, data: encodeCall(SELECTOR.allowance, owner, spender) });
@@ -47,7 +48,7 @@ export async function scanWallet(rpc, wallet, extraSpenders = []) {
   const balances = [{ symbol: 'BNB', decimals: 18, amount: results[1] }];
   const approvals = [];
   const unread = results[1] === null ? ['BNB balance'] : [];
-  for (const token of TOKENS) {
+  for (const token of tokens) {
     const balance = results[i++];
     const supply = results[i++];
     balances.push({ symbol: token.symbol, decimals: token.decimals, amount: balance });
@@ -72,7 +73,7 @@ export async function scanWallet(rpc, wallet, extraSpenders = []) {
 }
 
 /** Spenders the wallet approved between two blocks. Finds spenders that are not in the registry. */
-export async function newSpenders(rpc, wallet, fromBlock) {
+export async function newSpenders(rpc, wallet, fromBlock, { tokens } = MAINNET) {
   const owner = normalizeAddress(wallet);
   const head = Number(await rpc('eth_blockNumber', []));
   const wanted = Math.min(fromBlock ?? head, head);
@@ -80,7 +81,7 @@ export async function newSpenders(rpc, wallet, fromBlock) {
   const logs = await rpc('eth_getLogs', [{
     fromBlock: `0x${start.toString(16)}`,
     toBlock: `0x${head.toString(16)}`,
-    address: TOKENS.map((t) => t.address),
+    address: tokens.map((t) => t.address),
     topics: [APPROVAL_TOPIC, `0x${owner.slice(2).padStart(64, '0')}`],
   }]);
   return { spenders: [...new Set(logs.map((log) => `0x${log.topics[2].slice(26)}`.toLowerCase()))], next: head + 1, missed: start - wanted };

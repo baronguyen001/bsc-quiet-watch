@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { normalizeAddress } from './abi.js';
+import { SELECTOR, encodeCall, normalizeAddress } from './abi.js';
 import { compare, formatAmount } from './alerts.js';
+import { MAINNET, TESTNET } from './registry.js';
+import { createRelay } from './relay.js';
 import { renderReport, sourceIp, watchSockets } from './route.js';
 import { createRpc, newSpenders, scanWallet } from './scan.js';
 import { startServer } from './server.js';
 
-const STATE_RPC = 'https://bsc-dataseed.bnbchain.org';
-const EVENTS_RPC = 'https://rpc-bsc.48.club';
+const { stateRpc: STATE_RPC, eventsRpc: EVENTS_RPC } = MAINNET;
 const ECHOES = ['https://api.ipify.org', 'https://icanhazip.com', 'https://checkip.amazonaws.com'];
 const USAGE = `Usage:
   bsc-quiet-watch check  <address...>                     one scan
-  bsc-quiet-watch watch  <address...> [--every 60] [--port 8790]
+  bsc-quiet-watch watch  <address...> [--every 60] [--port 8790] [--spender 0x...] [--testnet]
+                                                          --port also opens the revoke page and a private RPC for your wallet
   bsc-quiet-watch report <address> [--out docs/routing-report.md]`;
 
 const host = (url) => new URL(url).host;
@@ -40,11 +42,11 @@ async function check(wallets) {
   }
 }
 
-async function watch(wallets, every, port) {
+async function watch(wallets, { every, port, spenders, chain }) {
   const { mixFetch } = await openTunnel(watchSockets(stopOnBypass));
-  const stateRpc = createRpc(mixFetch, STATE_RPC);
-  const eventsRpc = createRpc(mixFetch, EVENTS_RPC);
-  const tracked = new Map(wallets.map((wallet) => [wallet, { spenders: new Set(), scan: null, next: undefined, eventsDown: false }]));
+  const stateRpc = createRpc(mixFetch, chain.stateRpc);
+  const eventsRpc = createRpc(mixFetch, chain.eventsRpc);
+  const tracked = new Map(wallets.map((wallet) => [wallet, { spenders: new Set(spenders), scan: null, next: undefined, eventsDown: false }]));
   const log = [];
   let status = 'Starting.';
   let deadRounds = 0;
@@ -55,14 +57,21 @@ async function watch(wallets, every, port) {
     print(entry);
   };
   if (port) {
-    await startServer(() => ({ scans: [...tracked.values()].map((t) => t.scan).filter(Boolean), log, status }), port);
+    const relay = createRelay(stateRpc, chain.id);
+    const revokeStatus = async ({ owner, token, spender, hash }) => {
+      const receipt = await stateRpc('eth_getTransactionReceipt', [hash]);
+      const allowance = await stateRpc('eth_call', [{ to: token.address, data: encodeCall(SELECTOR.allowance, owner, spender) }, 'latest']);
+      return { relayed: relay.sent.has(hash), mined: receipt && receipt.status === '0x1', allowance: BigInt(allowance).toString() };
+    };
+    const state = () => ({ scans: [...tracked.values()].map((t) => t.scan).filter(Boolean), log, status });
+    await startServer(state, port, { chain, relay, status: revokeStatus });
     console.log(`Page: http://127.0.0.1:${port}`);
   }
   for (;;) {
     let failed = 0;
     for (const [wallet, t] of tracked) {
       try {
-        const events = await newSpenders(eventsRpc, wallet, t.next);
+        const events = await newSpenders(eventsRpc, wallet, t.next, chain);
         events.spenders.forEach((s) => t.spenders.add(s));
         t.next = events.next;
         if (events.missed) alert(wallet, { level: 'medium', text: `${events.missed} blocks were not checked for new contracts` });
@@ -73,7 +82,7 @@ async function watch(wallets, every, port) {
         t.eventsDown = true;
       }
       try {
-        const scan = await scanWallet(stateRpc, wallet, [...t.spenders]);
+        const scan = await scanWallet(stateRpc, wallet, [...t.spenders], chain);
         compare(t.scan, scan).forEach((a) => alert(wallet, a));
         t.scan = scan;
       } catch (error) {
@@ -154,7 +163,10 @@ function stopOnBypass(name) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { every: { type: 'string', default: '60' }, port: { type: 'string' }, out: { type: 'string' } },
+    options: {
+      every: { type: 'string', default: '60' }, port: { type: 'string' }, out: { type: 'string' },
+      spender: { type: 'string', multiple: true, default: [] }, testnet: { type: 'boolean', default: false },
+    },
   });
   const [command, ...rest] = positionals;
   const wallets = [...new Set(rest.map(normalizeAddress))];
@@ -163,8 +175,9 @@ async function main() {
   if (!['check', 'watch', 'report'].includes(command) || !wallets.length) throw new Error(USAGE);
   if (!(every >= 15)) throw new Error('--every must be 15 seconds or more.');
   if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65_536)) throw new Error('--port must be 1 to 65535.');
+  if (values.testnet && command !== 'watch') throw new Error('--testnet works with watch only.');
   if (command === 'check') await check(wallets);
-  if (command === 'watch') await watch(wallets, every, port);
+  if (command === 'watch') await watch(wallets, { every, port, spenders: values.spender.map(normalizeAddress), chain: values.testnet ? TESTNET : MAINNET });
   return command === 'report' ? report(wallets[0], values.out) : 0;
 }
 

@@ -4,6 +4,8 @@ import test from 'node:test';
 import { asUint, decodeAggregate3, encodeAggregate3, encodeCall, normalizeAddress, SELECTOR } from '../src/abi.js';
 import { compare, formatAmount, level } from '../src/alerts.js';
 import { SPENDERS, TOKENS } from '../src/registry.js';
+import { TESTNET } from '../src/registry.js';
+import { createRelay } from '../src/relay.js';
 import { renderReport, watchSockets } from '../src/route.js';
 import { createRpc, newSpenders, scanWallet } from '../src/scan.js';
 import { renderPage, startServer } from '../src/server.js';
@@ -130,6 +132,54 @@ test('page is local only and escapes text', async () => {
   const http = await import('node:http');
   const get = (host) => new Promise((resolve) => { http.get({ port, host: '127.0.0.1', headers: { host } }, (r) => { r.resume(); resolve(r.statusCode); }); });
   assert.deepEqual([await get(`127.0.0.1:${port}`), await get('evil.example')], [200, 403]);
+  server.close();
+});
+
+test('relay passes on wallet requests, remembers what it sent and refuses the rest', async () => {
+  const seen = [];
+  const relay = createRelay(async (method) => {
+    seen.push(method);
+    if (method === 'eth_call') throw Object.assign(new Error('reverted'), { code: 3 });
+    return method === 'eth_sendRawTransaction' ? '0xABC' : '0x1';
+  }, 97);
+  const ask = (method, id = 1) => relay.handle(JSON.stringify({ jsonrpc: '2.0', id, method, params: [] }));
+  assert.equal((await ask('eth_chainId')).result, '0x61');
+  for (const method of ['eth_accounts', 'eth_sign', 'eth_sendTransaction', 'personal_sign', 'debug_traceCall', 'constructor']) {
+    assert.equal((await ask(method)).error.code, -32601, method);
+  }
+  assert.deepEqual(seen, []);
+  assert.deepEqual(await ask('eth_call', 7), { jsonrpc: '2.0', id: 7, error: { code: 3, message: 'reverted' } });
+  assert.equal(relay.sent.size, 0);
+  assert.equal((await ask('eth_sendRawTransaction')).result, '0xABC');
+  assert.ok(relay.sent.has('0xabc'));
+  const batch = await relay.handle(JSON.stringify([{ id: 1, method: 'net_version' }, null, { id: 2, method: 'eth_blockNumber' }]));
+  assert.deepEqual(batch.map((r) => r.result ?? r.error.code), ['97', -32601, '0x1']);
+  assert.equal((await relay.handle('{')).error.code, -32700);
+  assert.equal((await relay.handle('[]')).error.code, -32600);
+});
+
+test('revoke page sets the allowance to 0, and other websites cannot use the relay', async () => {
+  const server = await startServer(() => ({ scans: [], log: [], status: 'ok' }), 0, {
+    chain: TESTNET, relay: createRelay(async () => '0x1', 97), status: async ({ hash, token }) => ({ hash, token: token.symbol }),
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const query = new URLSearchParams({ owner: WALLET, token: 'WBNB', spender: STRANGER });
+  const html = await (await fetch(`${base}/revoke?${query}`)).text();
+  assert.ok(html.includes(`data-call="0x095ea7b3${w(STRANGER)}${w(0)}"`));
+  assert.ok(html.includes(`data-token="${TESTNET.tokens[0].address}"`) && html.includes('data-chain="97"'));
+  assert.ok(html.includes(`${base}/rpc`));
+  const bad = await fetch(`${base}/revoke?${new URLSearchParams({ owner: '"><script>', token: 'WBNB', spender: STRANGER })}`);
+  assert.equal(bad.status, 400);
+  assert.ok(!(await bad.text()).includes('<script>'));
+  assert.equal((await fetch(`${base}/revoke?owner=${WALLET}&token=NOPE&spender=${STRANGER}`)).status, 400);
+  const post = (headers) => fetch(`${base}/rpc`, { method: 'POST', headers, body: '{"id":1,"method":"eth_blockNumber"}' });
+  assert.equal((await post({ origin: 'https://evil.example' })).status, 403);
+  assert.equal((await post({ origin: 'null' })).status, 403);
+  assert.equal((await (await post({ origin: 'chrome-extension://abc' })).json()).result, '0x1');
+  assert.equal((await (await post({})).json()).result, '0x1');
+  const status = await fetch(`${base}/status?${query}&hash=0x${'A'.repeat(64)}`);
+  assert.deepEqual(await status.json(), { hash: `0x${'a'.repeat(64)}`, token: 'WBNB' });
+  assert.equal((await fetch(`${base}/status?${query}&hash=1`)).status, 400);
   server.close();
 });
 

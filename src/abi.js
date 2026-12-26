@@ -1,4 +1,4 @@
-// The few ABI pieces this tool needs. All calls are view functions.
+// The few ABI pieces this tool needs. `approve` is only encoded here; the user's wallet signs it.
 const strip = (hex) => hex.replace(/^0x/, '');
 const word = (value) => BigInt(value).toString(16).padStart(64, '0');
 
@@ -10,6 +10,7 @@ export const SELECTOR = {
   allowance: 'dd62ed3e',
   totalSupply: '18160ddd',
   decimals: '313ce567',
+  approve: '095ea7b3',
 };
 
 export function normalizeAddress(input) {
@@ -20,6 +21,8 @@ export function normalizeAddress(input) {
 }
 
 export const encodeCall = (selector, ...addresses) => `0x${selector}${addresses.map((a) => word(normalizeAddress(a))).join('')}`;
+
+export const encodeApprove = (spender, amount) => `0x${SELECTOR.approve}${word(normalizeAddress(spender))}${word(amount)}`;
 
 export function encodeAggregate3(calls) {
   const tuples = calls.map(({ target, data }) => {
