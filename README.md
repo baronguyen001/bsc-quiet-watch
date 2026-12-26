@@ -51,6 +51,7 @@ The official BNB Chain RPC does not serve `eth_getLogs`, so old approvals are no
 
 ## Limits
 
+- The revoke flow has been tested with a simulated wallet and with live testnet reads through the mixnet. It has not been tried with a real wallet yet.
 - Nym hides your IP address, not the wallet address. The RPC provider still sees which address is asked about.
 - Several wallets are sent as separate requests, but they leave through the same tunnel at about the same time, so a provider may still link them.
 - `check` covers only the tokens and spenders in `src/registry.js`. An approval to another contract made before `watch` started is not found.

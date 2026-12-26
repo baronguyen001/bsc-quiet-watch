@@ -59,6 +59,10 @@ footer{margin-top:72px;padding-bottom:48px;color:var(--soft)}
 <p class="note">Output from a public wallet on 24 December 2026.</p>
 <p>It never asks for a key and it cannot sign anything.</p>
 
+<h2>Close an approval through Nym too</h2>
+<p>Point your wallet's RPC URL at the agent and click Revoke next to an approval. Your wallet shows the transaction and signs it. The agent sends it through the mixnet and waits until the chain says the allowance is 0.</p>
+<p class="note">Tested with a simulated wallet so far, not with a real one. Try it on testnet first with <code>--testnet</code>.</p>
+
 <h2>Is the traffic really going through Nym?</h2>
 <p>The <code>report</code> command checks this on your own machine. In my run the IP address was different through the mixnet, and no app connection went around it. If one does while you are watching a wallet, the agent stops.</p>
 <p>The mixnet is slower:</p>
