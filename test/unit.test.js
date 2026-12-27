@@ -6,7 +6,7 @@ import { compare, formatAmount, level } from '../src/alerts.js';
 import { SPENDERS, TOKENS } from '../src/registry.js';
 import { TESTNET } from '../src/registry.js';
 import { createRelay } from '../src/relay.js';
-import { renderReport, watchSockets } from '../src/route.js';
+import { maskIp, renderReport, renderVerify, watchSockets } from '../src/route.js';
 import { createRpc, newSpenders, scanWallet } from '../src/scan.js';
 import { renderPage, startServer } from '../src/server.js';
 
@@ -209,4 +209,22 @@ test('a dropped connection is retried once, a timeout and an RPC error are not',
   const refused = rpcWith({ error: { message: 'limit' } }, { result: '0x1' });
   await assert.rejects(refused.rpc('eth_getLogs', []), /limit/);
   assert.equal(refused.count(), 1);
+});
+
+test('verify passes only when the address differs, nothing bypassed and the guard caught the direct request', () => {
+  const good = { setupMs: 9000, setupHosts: ['validator.nymtech.net'], block: '0x10', blockMs: 800, rpcHost: 'rpc.example', echo: 'echo.example',
+    mixIp: '185.1.2.3', directIp: '203.0.113.7', showIp: false, bypass: [], canaryHost: 'events.example', canaryCaught: true, totalMs: 25_000 };
+  const pass = renderVerify(good);
+  assert.equal(pass.ok, true);
+  assert.match(pass.text, /RESULT: PASS \(4\/4\) in 25 s/);
+  assert.match(pass.text, /Block 16 read/);
+  assert.ok(pass.text.includes('185.1.2.3'), 'the mixnet exit is shown');
+  assert.ok(!pass.text.includes('203.0.113.7'), 'the direct address is masked');
+  assert.ok(pass.text.includes('203.0.*.*'));
+  assert.ok(renderVerify({ ...good, showIp: true }).text.includes('203.0.113.7'));
+  assert.equal(renderVerify({ ...good, mixIp: good.directIp }).ok, false, 'same address on both paths');
+  assert.equal(renderVerify({ ...good, bypass: ['leak.example'] }).ok, false, 'a connection outside the tunnel');
+  assert.equal(renderVerify({ ...good, canaryCaught: false }).ok, false, 'guard missed the direct request');
+  assert.equal(renderVerify({ ...good, block: undefined }).ok, false, 'no block read');
+  assert.equal(maskIp('2001:db8:1:2::3'), '2001:db8:…');
 });

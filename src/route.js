@@ -67,3 +67,28 @@ Tunnel setup took ${r.setupMs} ms. Median of ${r.rounds} rounds, after one warm-
 ${r.latency.map((l) => `| ${l.name} | ${median(l.mix)} ms | ${median(l.direct)} ms |`).join('\n')}
 `;
 }
+
+/** Hides the half of an address that identifies a person. The mixnet exit is public, the direct address is not. */
+export function maskIp(ip) {
+  if (ip.includes(':')) return `${ip.split(':').slice(0, 2).join(':')}:…`;
+  return `${ip.split('.').slice(0, 2).join('.')}.*.*`;
+}
+
+/** The self-check a reader can run without a wallet. Passes only if all four checks pass. */
+export function renderVerify(r) {
+  const direct = r.showIp ? r.directIp : maskIp(r.directIp);
+  const checks = [
+    { ok: /^0x[0-9a-f]+$/i.test(r.block ?? ''), text: `Block ${r.block ? Number.parseInt(r.block, 16) : '?'} read from ${r.rpcHost} through the mixnet in ${r.blockMs} ms.` },
+    { ok: r.mixIp !== r.directIp, text: `${r.echo} saw ${r.mixIp} through the mixnet and ${direct} on the direct path.` },
+    { ok: r.bypass.length === 0, text: r.bypass.length ? `Connections went around the tunnel: ${r.bypass.join(', ')}.` : 'No connection left the process outside the tunnel hosts while the app ran.' },
+    { ok: r.canaryCaught, text: `A direct request sent on purpose to ${r.canaryHost} was ${r.canaryCaught ? 'caught' : 'NOT caught'} by the bypass guard.` },
+  ];
+  const passed = checks.filter((c) => c.ok).length;
+  const text = [
+    'bsc-quiet-watch verify: no wallet, no key, nothing is signed.',
+    `Tunnel opened in ${r.setupMs} ms. Hosts contacted to open it: ${r.setupHosts.join(', ')}.`,
+    ...checks.map((c, i) => `${i + 1}. ${c.ok ? 'PASS' : 'FAIL'}  ${c.text}`),
+    `RESULT: ${passed === checks.length ? 'PASS' : 'FAIL'} (${passed}/${checks.length}) in ${Math.round(r.totalMs / 1000)} s.`,
+  ].join('\n');
+  return { ok: passed === checks.length, text };
+}
