@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import test from 'node:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadState, saveState } from '../src/state.js';
 import { asUint, decodeAggregate3, encodeAggregate3, encodeCall, normalizeAddress, SELECTOR } from '../src/abi.js';
 import { compare, formatAmount, level } from '../src/alerts.js';
 import { SPENDERS, TOKENS } from '../src/registry.js';
@@ -227,4 +231,21 @@ test('verify passes only when the address differs, nothing bypassed and the guar
   assert.equal(renderVerify({ ...good, canaryCaught: false }).ok, false, 'guard missed the direct request');
   assert.equal(renderVerify({ ...good, block: undefined }).ok, false, 'no block read');
   assert.equal(maskIp('2001:db8:1:2::3'), '2001:db8:…');
+});
+
+test('a restart reports the blocks it skipped and keeps the contracts found earlier', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'quiet-watch-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'state.json');
+  assert.deepEqual(await loadState(file, 56), new Map());
+  await saveState(file, 56, new Map([[WALLET, { next: 1000, spenders: new Set([STRANGER]) }]]));
+  // A wallet that has not been read yet must not overwrite what was saved, and chains stay apart.
+  await saveState(file, 56, new Map([[WALLET, { next: undefined, spenders: new Set() }]]));
+  await saveState(file, 97, new Map([[WALLET, { next: 5, spenders: new Set() }]]));
+  const saved = (await loadState(file, 56)).get(WALLET);
+  assert.deepEqual(saved, { next: 1000, spenders: [STRANGER] });
+  const rpc = async (method) => (method === 'eth_blockNumber' ? '0x2710' : []);
+  assert.equal((await newSpenders(rpc, WALLET, saved.next)).missed, 8800);
+  await writeFile(file, '{ half');
+  await assert.rejects(loadState(file, 56), /Cannot read/);
 });

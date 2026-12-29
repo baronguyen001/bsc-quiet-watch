@@ -8,15 +8,17 @@ import { createRelay } from './relay.js';
 import { renderReport, renderVerify, sourceIp, watchSockets } from './route.js';
 import { createRpc, newSpenders, scanWallet } from './scan.js';
 import { startServer } from './server.js';
+import { loadState, saveState } from './state.js';
 
 const { stateRpc: STATE_RPC, eventsRpc: EVENTS_RPC } = MAINNET;
 const ECHOES = ['https://api.ipify.org', 'https://icanhazip.com', 'https://checkip.amazonaws.com'];
 const USAGE = `Usage:
   bsc-quiet-watch verify [--show-ip]                      self-check without a wallet, about one minute
   bsc-quiet-watch check  <address...>                     one scan
-  bsc-quiet-watch watch  <address...> [--every 60] [--port 8790] [--spender 0x...] [--testnet] [--log rounds.jsonl]
+  bsc-quiet-watch watch  <address...> [--every 60] [--port 8790] [--spender 0x...] [--testnet] [--log rounds.jsonl] [--state state.json]
                                                           --port also opens the revoke page and a private RPC for your wallet
                                                           --log appends one line per round
+                                                          --state remembers the last block read, so a restart reports what it skipped
   bsc-quiet-watch report <address> [--out docs/routing-report.md]`;
 
 const host = (url) => new URL(url).host;
@@ -44,11 +46,15 @@ async function check(wallets) {
   }
 }
 
-async function watch(wallets, { every, port, spenders, chain, logFile }) {
+async function watch(wallets, { every, port, spenders, chain, logFile, stateFile }) {
+  // Read the file first: a bad one should fail before the tunnel is opened.
+  const saved = stateFile ? await loadState(stateFile, chain.id) : new Map();
   const { mixFetch } = await openTunnel(watchSockets(stopOnBypass));
   const stateRpc = createRpc(mixFetch, chain.stateRpc);
   const eventsRpc = createRpc(mixFetch, chain.eventsRpc);
-  const tracked = new Map(wallets.map((wallet) => [wallet, { spenders: new Set(spenders), scan: null, next: undefined, eventsDown: false }]));
+  const tracked = new Map(wallets.map((wallet) => [wallet, {
+    spenders: new Set([...spenders, ...(saved.get(wallet)?.spenders ?? [])]), scan: null, next: saved.get(wallet)?.next, eventsDown: false,
+  }]));
   const log = [];
   let status = 'Starting.';
   let deadRounds = 0;
@@ -93,6 +99,7 @@ async function watch(wallets, { every, port, spenders, chain, logFile }) {
         console.error(`Scan failed: ${error.message}`);
       }
     }
+    if (stateFile) await saveState(stateFile, chain.id, tracked);
     status = `Last round ${new Date().toISOString()}. ${failed ? `${failed} of ${tracked.size} wallets could not be read.` : 'All wallets read through the mixnet.'}`;
     // The tunnel cannot be reopened in the same process, so let a supervisor restart us.
     deadRounds = failed === tracked.size ? deadRounds + 1 : 0;
@@ -207,7 +214,7 @@ async function main() {
     options: {
       every: { type: 'string', default: '60' }, port: { type: 'string' }, out: { type: 'string' },
       spender: { type: 'string', multiple: true, default: [] }, testnet: { type: 'boolean', default: false },
-      log: { type: 'string' }, 'show-ip': { type: 'boolean', default: false },
+      log: { type: 'string' }, state: { type: 'string' }, 'show-ip': { type: 'boolean', default: false },
     },
   });
   const [command, ...rest] = positionals;
@@ -220,7 +227,7 @@ async function main() {
   if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65_536)) throw new Error('--port must be 1 to 65535.');
   if (values.testnet && command !== 'watch') throw new Error('--testnet works with watch only.');
   if (command === 'check') await check(wallets);
-  if (command === 'watch') await watch(wallets, { every, port, spenders: values.spender.map(normalizeAddress), chain: values.testnet ? TESTNET : MAINNET, logFile: values.log });
+  if (command === 'watch') await watch(wallets, { every, port, spenders: values.spender.map(normalizeAddress), chain: values.testnet ? TESTNET : MAINNET, logFile: values.log, stateFile: values.state });
   return command === 'report' ? report(wallets[0], values.out) : 0;
 }
 

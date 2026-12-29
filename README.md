@@ -101,6 +101,7 @@ The official BNB Chain RPC does not serve `eth_getLogs`, so old approvals are no
 - Permit2 (Uniswap and PancakeSwap each have one) keeps its own list of permissions. This tool shows that Permit2 can spend a token, not who Permit2 has allowed.
 - "Known contract" means the address is in the list. It is not a safety rating.
 - Alerts are kept in memory and are lost on restart.
+- The logs RPC serves only the latest 250 blocks, so blocks passed while `watch` was stopped or failing are not searched. Start it with `--state state.json` to have the next run report how many were skipped; without it, a restart skips them silently.
 
 ## Tests
 
