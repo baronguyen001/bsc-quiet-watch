@@ -3,6 +3,7 @@ import { appendFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { SELECTOR, encodeCall, normalizeAddress } from './abi.js';
 import { compare, formatAmount } from './alerts.js';
+import { TIMED_FLOWS, listFlows } from './flows.js';
 import { MAINNET, TESTNET } from './registry.js';
 import { createRelay } from './relay.js';
 import { renderReport, renderVerify, sourceIp, watchSockets } from './route.js';
@@ -19,7 +20,7 @@ const USAGE = `Usage:
                                                           --port also opens the revoke page and a private RPC for your wallet
                                                           --log appends one line per round
                                                           --state remembers the last block read, so a restart reports what it skipped
-  bsc-quiet-watch report <address> [--out docs/routing-report.md]`;
+  bsc-quiet-watch report [--out docs/routing-report.md]   routing report, without a wallet`;
 
 const host = (url) => new URL(url).host;
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -113,22 +114,15 @@ async function watch(wallets, { every, port, spenders, chain, logFile, stateFile
   }
 }
 
-async function report(wallet, out) {
+async function report(out) {
   const rounds = 3;
   const sockets = watchSockets();
   const { mixFetch, setupMs } = await openTunnel(sockets);
-  const state = (f) => createRpc(f, STATE_RPC);
-  const events = (f) => createRpc(f, EVENTS_RPC);
-  const flows = [
-    { name: 'Wallet scan', host: host(STATE_RPC), run: (f) => scanWallet(state(f), wallet) },
-    { name: 'New approvals', host: host(EVENTS_RPC), run: (f) => newSpenders(events(f), wallet) },
-    { name: 'Block number', host: host(STATE_RPC), run: (f) => state(f)('eth_blockNumber', []) },
-  ];
   const measure = async (fetchFn) => {
-    const times = flows.map(() => []);
-    for (const flow of flows) await flow.run(fetchFn);
+    const times = TIMED_FLOWS.map(() => []);
+    for (const flow of TIMED_FLOWS) await flow.run(fetchFn);
     for (let round = 0; round < rounds; round += 1) {
-      for (const [i, flow] of flows.entries()) {
+      for (const [i, flow] of TIMED_FLOWS.entries()) {
         const start = performance.now();
         await flow.run(fetchFn);
         times[i].push(Math.round(performance.now() - start));
@@ -155,14 +149,8 @@ async function report(wallet, out) {
   const result = {
     date: new Date().toISOString().slice(0, 10), node: process.versions.node, rounds, setupMs, echo: host(echo),
     ipDiffers: viaMix !== directIp, bypass: [...sockets.bypass], setupHosts: [...sockets.hosts.setup],
-    latency: flows.map((f, i) => ({ name: f.name, mix: mix[i], direct: direct[i] })),
-    flows: [
-      ...flows.map((f) => ({ name: f.name, host: f.host, path: 'mixnet', why: 'App traffic' })),
-      { name: 'Source IP check', host: host(echo), path: 'mixnet', why: 'Only in `report`' },
-      { name: 'Network topology', host: 'validator.nymtech.net', path: 'clearnet', why: 'The client needs it before it can build a mixnet packet' },
-      { name: 'Entry gateway', host: 'one Nym gateway, changes per run', path: 'clearnet', why: 'Carries the encrypted mixnet packets' },
-      { name: 'Direct baseline', host: 'the same hosts', path: 'clearnet', why: 'Only in `report`, to compare IP and latency' },
-    ],
+    latency: TIMED_FLOWS.map((f, i) => ({ name: f.name, mix: mix[i], direct: direct[i] })),
+    flows: listFlows(host(echo), ECHOES.filter((url) => url !== echo).map(host)),
   };
   const text = renderReport(result);
   if (out) await writeFile(out, text);
@@ -222,13 +210,16 @@ async function main() {
   const every = Number(values.every);
   const port = values.port === undefined ? undefined : Number(values.port);
   if (command === 'verify' && !wallets.length) return verify(values['show-ip']);
-  if (!['check', 'watch', 'report'].includes(command) || !wallets.length) throw new Error(USAGE);
+  // Part of the report runs on a direct connection, so it must not be given a wallet.
+  if (command === 'report' && wallets.length) throw new Error('report takes no address: part of it runs on a direct connection, which would show your wallet and your IP together.');
+  if (command === 'report') return report(values.out);
+  if (!['check', 'watch'].includes(command) || !wallets.length) throw new Error(USAGE);
   if (!(every >= 15)) throw new Error('--every must be 15 seconds or more.');
   if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65_536)) throw new Error('--port must be 1 to 65535.');
   if (values.testnet && command !== 'watch') throw new Error('--testnet works with watch only.');
   if (command === 'check') await check(wallets);
   if (command === 'watch') await watch(wallets, { every, port, spenders: values.spender.map(normalizeAddress), chain: values.testnet ? TESTNET : MAINNET, logFile: values.log, stateFile: values.state });
-  return command === 'report' ? report(wallets[0], values.out) : 0;
+  return 0;
 }
 
 // The Nym tunnel keeps timers pending, so exit explicitly.

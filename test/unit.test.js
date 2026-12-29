@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +11,7 @@ import { asUint, decodeAggregate3, encodeAggregate3, encodeCall, normalizeAddres
 import { compare, formatAmount, level } from '../src/alerts.js';
 import { SPENDERS, TOKENS } from '../src/registry.js';
 import { TESTNET } from '../src/registry.js';
+import { REPORT_WALLET, TIMED_FLOWS, listFlows } from '../src/flows.js';
 import { createRelay } from '../src/relay.js';
 import { maskIp, renderReport, renderVerify, watchSockets } from '../src/route.js';
 import { createRpc, newSpenders, scanWallet } from '../src/scan.js';
@@ -248,4 +251,35 @@ test('a restart reports the blocks it skipped and keeps the contracts found earl
   assert.equal((await newSpenders(rpc, WALLET, saved.next)).missed, 8800);
   await writeFile(file, '{ half');
   await assert.rejects(loadState(file, 56), /Cannot read/);
+});
+
+test('report refuses a wallet, because part of it runs on a direct connection', () => {
+  const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+  const run = spawnSync(process.execPath, [cli, 'report', WALLET], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /report takes no address/);
+});
+
+test('the requests timed on the direct connection name no wallet but the zero address', async () => {
+  const bodies = [];
+  const fake = async (_url, options) => { bodies.push(options.body); throw new Error('offline'); };
+  for (const flow of TIMED_FLOWS) await flow.run(fake).catch(() => {});
+  assert.ok(bodies.length >= TIMED_FLOWS.length);
+  assert.match(REPORT_WALLET, /^0x0{40}$/);
+  // newSpenders reads the head first, so let that answer and look at the log query itself.
+  const logs = [];
+  const answer = async (_url, options) => {
+    const request = JSON.parse(options.body);
+    logs.push(request);
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: request.method === 'eth_blockNumber' ? '0x64' : [] }));
+  };
+  await TIMED_FLOWS.find((f) => f.name === 'New approvals').run(answer);
+  assert.equal(logs.find((r) => r.method === 'eth_getLogs').params[0].topics[1], `0x${'0'.repeat(64)}`);
+});
+
+test('the flow table lists the wallet relay, the revoke transaction and every host', () => {
+  const flows = listFlows('api.ipify.org', ['icanhazip.com']);
+  const text = renderReport({ date: 'd', node: 'n', flows, ipDiffers: true, echo: 'e', bypass: [], setupHosts: [], setupMs: 1, rounds: 1, latency: [] });
+  for (const part of ['Requests from your wallet', 'Signed revoke transaction', 'Revoke status', 'bsc-testnet-dataseed.bnbchain.org', 'icanhazip.com', 'Guard test']) assert.ok(text.includes(part), part);
+  for (const f of flows) assert.ok(f.name && f.host && f.path && f.run && f.why, f.name);
 });

@@ -42,9 +42,9 @@ Generated ${r.date} by \`bsc-quiet-watch report\` on Node.js ${r.node}.
 
 ## Outbound flows
 
-| Flow | Destination | Path | Why |
-| --- | --- | --- | --- |
-${r.flows.map((f) => `| ${f.name} | ${f.host} | ${f.path} | ${f.why} |`).join('\n')}
+| Flow | Destination | Path | Used in this run | Why |
+| --- | --- | --- | --- | --- |
+${r.flows.map((f) => `| ${f.name} | ${f.host} | ${f.path} | ${f.run} | ${f.why} |`).join('\n')}
 
 ## Source IP
 
@@ -60,7 +60,7 @@ In \`watch\` mode the same check runs all the time and stops the agent on the fi
 
 ## Latency
 
-Tunnel setup took ${r.setupMs} ms. Median of ${r.rounds} rounds, after one warm-up request.
+Tunnel setup took ${r.setupMs} ms. Median of ${r.rounds} rounds, after one warm-up request. Both columns ask about the zero address, so no real wallet is sent on the direct connection.
 
 | Flow | Mixnet | Direct |
 | --- | --- | --- |
