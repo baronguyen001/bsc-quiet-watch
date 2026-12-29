@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bsc-quiet-watch: check your BNB Chain wallet without showing your IP</title>
-<meta name="description" content="A read-only BNB Chain wallet watcher. Every RPC call goes through the Nym mixnet, so the RPC provider does not see your IP address.">
+<meta name="description" content="A read-only BNB Chain wallet watcher. Every request about your wallet goes through the Nym mixnet, so the RPC provider does not see your IP address.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23123c3a'/><path d='M2 8h3M11 8h3' stroke='%23f2c14e' stroke-width='2'/><circle cx='8' cy='8' r='2' fill='%23f2c14e'/></svg>">
 <style>
@@ -43,7 +43,7 @@ footer{margin-top:72px;padding-bottom:48px;color:var(--soft)}
 <header>
 <p class="name">bsc-quiet-watch</p>
 <h1>Check your BNB Chain wallet without showing your IP</h1>
-<p>When you check a balance, your RPC provider sees your wallet address and your IP address in the same request. This small agent sends its RPC calls through the Nym mixnet, so the provider sees a Nym exit instead of you.</p>
+<p>When you check a balance, your RPC provider sees your wallet address and your IP address in the same request. This small agent sends every request about your wallet through the Nym mixnet, so the provider sees a Nym exit instead of you.</p>
 <div class="views">
 <section class="view"><h3>What the provider sees normally</h3><dl class="log"><dt>from</dt><dd><span class="you">203.0.113.7, your home</span></dd><dt>asks</dt><dd>balance and approvals</dd><dt>wallet</dt><dd>0xYourWallet</dd></dl></section>
 <section class="view"><h3>What it sees with the agent</h3><dl class="log"><dt>from</dt><dd>a Nym exit</dd><dt>asks</dt><dd>balance and approvals</dd><dt>wallet</dt><dd>0xYourWallet</dd></dl></section>
@@ -64,21 +64,23 @@ footer{margin-top:72px;padding-bottom:48px;color:var(--soft)}
 <p class="note">Tested with a simulated wallet so far, not with a real one. Try it on testnet first with <code>--testnet</code>.</p>
 
 <h2>Is the traffic really going through Nym?</h2>
-<p>The <code>report</code> command checks this on your own machine. In my run the IP address was different through the mixnet, and no app connection went around it. If one does while you are watching a wallet, the agent stops.</p>
+<p>The <code>verify</code> command checks this on your own machine in about 30 seconds. You do not need a wallet. In my run the IP address was different through the mixnet, and no app connection went around it. If one does while you are watching a wallet, the agent stops.</p>
+<p>I also left it running for 48 hours. It read the wallet in 2,104 of 2,193 rounds (95.9%). A script restarted it 17 times, and there were gaps in what it covered. <a href="https://github.com/baronguyen001/bsc-quiet-watch/blob/main/docs/long-run.md">See the 48-hour results</a>.</p>
 <p>The mixnet is slower:</p>
 <div class="scroll"><table>
 <tr><th>Request</th><th>Through Nym</th><th>Direct</th></tr>
-<tr><td>Full wallet scan</td><td>4.4 s</td><td>0.1 s</td></tr>
-<tr><td>New approvals</td><td>1.1 s</td><td>0.1 s</td></tr>
-<tr><td>Block number</td><td>0.9 s</td><td>0.1 s</td></tr>
+<tr><td>Full wallet scan</td><td>9.0 s</td><td>0.2 s</td></tr>
+<tr><td>New approvals</td><td>1.9 s</td><td>0.2 s</td></tr>
+<tr><td>Block number</td><td>1.0 s</td><td>0.2 s</td></tr>
 </table></div>
-<p class="note">Median of 3 rounds on one computer. Opening the tunnel took 9 seconds. <a href="https://github.com/baronguyen001/bsc-quiet-watch/blob/main/docs/routing-report.md">Read the full routing report</a>.</p>
+<p class="note">Median of 3 rounds on one computer, 29 December 2026. Opening the tunnel took 14 seconds. Five days earlier a scan took 4.4 seconds, so expect it to vary. In the 48-hour run, a full round of <code>watch</code> had a median of 15.5 seconds. <a href="https://github.com/baronguyen001/bsc-quiet-watch/blob/main/docs/routing-report.md">Read the full routing report</a>.</p>
 
 <h2>Run it</h2>
 <p>You need Node.js 22.17+ or 24.2+.</p>
 <pre>git clone https://github.com/baronguyen001/bsc-quiet-watch
 cd bsc-quiet-watch
 npm install --ignore-scripts
+node src/cli.js verify
 node src/cli.js watch 0xYourAddress --port 8790</pre>
 <p>Then open <code>http://127.0.0.1:8790</code>. The page is only on your computer.</p>
 
